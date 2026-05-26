@@ -1,0 +1,11 @@
+Main Folder:
+
+01_Admin
+02_Word_Documents
+03_Excel_Spreadsheets
+04_PowerPoint_Presentations
+05_Submitted_Final_Files
+06_Archive
+
+Naming Rule:
+ProjectName_FileType_Version_Date

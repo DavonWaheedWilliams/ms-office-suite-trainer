@@ -1,0 +1,18 @@
+MS Office Trainer 10-Question Quiz Patch
+
+This patch updates every module quiz to 10 questions.
+
+Files included:
+- content.py
+
+Steps:
+1. Close Streamlit.
+2. Copy content.py from this patch folder.
+3. Paste it into your project folder:
+   C:\Users\wdavo\Desktop\ms_office_suite_trainer
+4. Choose Replace.
+5. Run:
+   cd C:\Users\wdavo\Desktop\ms_office_suite_trainer
+   python -m streamlit run app.py
+
+This patch does not change your login system, database, progress tracking, or visual design.
