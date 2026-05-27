@@ -1,11 +1,13 @@
 from pathlib import Path
+from app_paths import CERTIFICATE_DIR, ensure_app_dirs
 from datetime import datetime
 from database import save_certificate, get_quiz_attempts, get_submissions
 from progress import calculate_progress
 
 
 def generate_certificate(user):
-    cert_dir = Path("certificates")
+    ensure_app_dirs()
+    cert_dir = CERTIFICATE_DIR
     cert_dir.mkdir(exist_ok=True)
 
     safe_name = "".join(ch for ch in user["full_name"] if ch.isalnum() or ch in (" ", "_", "-")).strip().replace(" ", "_")

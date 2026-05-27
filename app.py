@@ -1,3 +1,4 @@
+from app_paths import ensure_app_dirs
 import streamlit as st
 from database import init_db, seed_assignments
 from extensions import ASSIGNMENTS
@@ -14,6 +15,8 @@ from ui import (
     render_admin_dashboard,
     render_admin_content,
 )
+
+ensure_app_dirs()
 
 st.set_page_config(
     page_title="MS Office Suite Proficiency Trainer",

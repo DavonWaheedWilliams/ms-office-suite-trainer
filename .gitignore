@@ -1,28 +1,18 @@
-# Python
 __pycache__/
-*.py[cod]
-*.pyo
-*.pyd
-.Python
+*.pyc
 .env
 .venv/
 venv/
-ENV/
-env/
-
-# Streamlit
-.streamlit/secrets.toml
-
-# Local app data
+office_trainer.db
 *.db
-*.sqlite
-*.sqlite3
-uploads/
-certificates/
-exports/
-
-# OS / IDE
-.DS_Store
-Thumbs.db
+uploads/*
+!uploads/.gitkeep
+certificates/*
+!certificates/.gitkeep
+exports/*
+!exports/.gitkeep
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db
+.streamlit/secrets.toml

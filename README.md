@@ -24,6 +24,7 @@ This upgraded version includes lessons, quizzes, assignments, uploads, role-base
 - 100-question mixed final exam
 - Hands-on assignments
 - File upload submissions
+- Lesson-level practice task uploads
 - Instructor/admin grading
 - Feedback and revision status
 - Notes
@@ -33,6 +34,7 @@ This upgraded version includes lessons, quizzes, assignments, uploads, role-base
 - Badge system
 - HTML certificate generation
 - Admin dashboard
+- Delete learner/instructor/admin accounts
 - CSV export reports
 
 ## Folder Structure
@@ -134,3 +136,16 @@ For a public production app, upgrade to PostgreSQL using Render, Railway, Supaba
 - Microsoft Graph API integration
 - AI tutor assistant
 - SCORM/LMS export
+
+
+## Streamlit Cloud Ready
+
+This version includes runtime.txt, .streamlit/config.toml, app_paths.py, automatic folder creation, safe SQLite paths, stable package versions, and GitHub-ready ignore rules.
+
+Deploy with main file:
+
+```text
+app.py
+```
+
+The first registered account becomes Admin.

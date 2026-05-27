@@ -1,5 +1,6 @@
 import random
 from pathlib import Path
+from app_paths import UPLOAD_DIR, EXPORT_DIR, TEMPLATE_DIR, ensure_app_dirs
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -25,9 +26,14 @@ from database import (
     update_user_role,
     get_user_by_id,
     get_certificates,
+    review_lesson_practice_upload,
+    get_lesson_practice_uploads,
+    create_lesson_practice_upload,
+    delete_user_account,
 )
 from progress import calculate_progress, update_badges, certificate_eligible
 from certificates import generate_certificate
+ensure_app_dirs()
 from styles import hero, accent_header, metric_card, skill_pills, badge_chips
 
 
@@ -168,6 +174,35 @@ def render_course_page(user):
 
             st.markdown("#### Practice Task")
             st.info(lesson["task"])
+
+            st.markdown("#### Attach Completed Practice Task")
+            practice_file = st.file_uploader(
+                "Upload your completed practice task for this lesson",
+                key=f"practice_upload_{module_id}_{lesson['id']}"
+            )
+            practice_reflection = st.text_area(
+                "Short note: What did you complete or practice?",
+                key=f"practice_reflection_{module_id}_{lesson['id']}",
+                height=80
+            )
+            if st.button("Submit Practice Task", key=f"submit_practice_{module_id}_{lesson['id']}"):
+                if practice_file is None:
+                    st.error("Upload a file first.")
+                else:
+                    practice_dir = UPLOAD_DIR / str(user["id"]) / "practice_tasks"
+                    practice_dir.mkdir(parents=True, exist_ok=True)
+                    clean_name = practice_file.name.replace("/", "_").replace("\\", "_")
+                    target = practice_dir / f"{module_id}_{lesson['id']}_{clean_name}"
+                    target.write_bytes(practice_file.getbuffer())
+                    create_lesson_practice_upload(
+                        user["id"],
+                        module_id,
+                        lesson["id"],
+                        practice_file.name,
+                        str(target),
+                        practice_reflection
+                    )
+                    st.success("Practice task uploaded.")
 
             c1, c2, c3 = st.columns(3)
 
@@ -333,7 +368,7 @@ def render_assignments(user):
                 if upload is None:
                     st.error("Upload a file first.")
                 else:
-                    upload_dir = Path("uploads") / str(user["id"])
+                    upload_dir = UPLOAD_DIR / str(user["id"])
                     upload_dir.mkdir(parents=True, exist_ok=True)
                     clean_name = upload.name.replace("/", "_").replace("\\", "_")
                     target = upload_dir / f"{assignment['id']}_{clean_name}"
@@ -357,6 +392,24 @@ def render_assignments(user):
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     else:
         st.info("No assignment submissions yet.")
+
+    accent_header("My Lesson Practice Task Uploads")
+    practice_uploads = get_lesson_practice_uploads(user["id"])
+    if practice_uploads:
+        rows = []
+        for p in practice_uploads:
+            rows.append({
+                "Module": _module_title(p["module_id"]),
+                "Lesson": p["lesson_id"],
+                "File": p["file_name"],
+                "Status": p["status"],
+                "Score": p["score"] if p["score"] is not None else "",
+                "Submitted": p["submitted_at"],
+                "Feedback": p["feedback"] or ""
+            })
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    else:
+        st.info("No lesson practice task uploads yet.")
 
 
 def render_resources(user):
@@ -401,7 +454,7 @@ def render_resources(user):
 
     with tab3:
         for item in TEMPLATES:
-            path = Path("templates") / item["file"]
+            path = TEMPLATE_DIR / item["file"]
             if path.exists():
                 st.download_button(
                     item["name"],
@@ -465,7 +518,7 @@ def render_admin_dashboard(user):
         pending = len([s for s in submissions if s["score"] is None])
         metric_card("Pending Grades", pending, "Submissions needing review.")
 
-    tab1, tab2, tab3, tab4 = st.tabs(["Users", "Grade Assignments", "Reports", "Content Overview"])
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(["Users", "Grade Assignments", "Practice Tasks", "Reports", "Content Overview"])
 
     with tab1:
         st.subheader("User Management")
@@ -474,14 +527,35 @@ def render_admin_dashboard(user):
             st.dataframe(user_df, use_container_width=True, hide_index=True)
 
             selected_user = st.selectbox(
-                "Select user to update role",
+                "Select user to update role or delete",
                 options=[u["id"] for u in users],
                 format_func=lambda uid: f"{get_user_by_id(uid)['full_name']} | {get_user_by_id(uid)['email']}"
             )
+            selected_user_record = get_user_by_id(selected_user)
+
             role = st.selectbox("New role", ["learner", "instructor", "admin"])
             if st.button("Update Role"):
                 update_user_role(selected_user, role)
                 st.success("Role updated. User should log out and log back in.")
+
+            st.divider()
+            st.subheader("Delete Account")
+            st.warning("Deleting an account also removes that user's lesson progress, quiz attempts, badges, notes, bookmarks, assignment submissions, and certificates.")
+
+            confirm_email = st.text_input(
+                "Type the selected user's email to confirm deletion",
+                key="delete_user_confirm_email"
+            )
+
+            if selected_user == user["id"]:
+                st.info("You cannot delete the account you are currently using.")
+            elif selected_user_record and confirm_email.strip().lower() == selected_user_record["email"].lower():
+                if st.button("Delete Selected Account", key="delete_selected_user"):
+                    delete_user_account(selected_user)
+                    st.success("Account deleted.")
+                    st.rerun()
+            else:
+                st.caption("Enter the selected user's email exactly to activate the delete button.")
 
     with tab2:
         st.subheader("Grade Assignment Submissions")
@@ -503,7 +577,58 @@ def render_admin_dashboard(user):
         else:
             st.info("No submissions yet.")
 
+
     with tab3:
+        st.subheader("Review Lesson Practice Task Uploads")
+        practice_uploads = get_lesson_practice_uploads()
+        if practice_uploads:
+            for p in practice_uploads:
+                lesson_title = p["lesson_id"]
+                module = COURSE.get(p["module_id"], {})
+                for lesson in module.get("lessons", []):
+                    if lesson["id"] == p["lesson_id"]:
+                        lesson_title = lesson["title"]
+
+                with st.expander(f"{p['full_name']} | {_module_title(p['module_id'])} | {lesson_title} | {p['status']}", expanded=False):
+                    st.write(f"Email: {p['email']}")
+                    st.write(f"Submitted: {p['submitted_at']}")
+                    st.write(f"File: {p['file_name']}")
+                    st.write(f"Reflection: {p['reflection']}")
+                    if p["file_path"] and Path(p["file_path"]).exists():
+                        st.download_button(
+                            "Download Practice Task",
+                            data=Path(p["file_path"]).read_bytes(),
+                            file_name=p["file_name"],
+                            key=f"download_practice_{p['id']}"
+                        )
+
+                    score = st.number_input(
+                        "Practice Task Score",
+                        min_value=0,
+                        max_value=100,
+                        value=int(p["score"] or 0),
+                        key=f"practice_score_{p['id']}"
+                    )
+                    feedback = st.text_area(
+                        "Practice Task Feedback",
+                        value=p["feedback"] or "",
+                        key=f"practice_feedback_{p['id']}"
+                    )
+                    status_options = ["Submitted", "Needs Revision", "Passed", "Excellent"]
+                    current_status = p["status"] if p["status"] in status_options else "Submitted"
+                    status = st.selectbox(
+                        "Practice Task Status",
+                        status_options,
+                        index=status_options.index(current_status),
+                        key=f"practice_status_{p['id']}"
+                    )
+                    if st.button("Save Practice Review", key=f"review_practice_{p['id']}"):
+                        review_lesson_practice_upload(p["id"], score, feedback, status)
+                        st.success("Practice task review saved.")
+        else:
+            st.info("No lesson practice task uploads yet.")
+
+    with tab4:
         st.subheader("Export Reports")
         progress_rows = []
         for u in users:
@@ -527,7 +652,12 @@ def render_admin_dashboard(user):
             submissions_df = pd.DataFrame([dict(s) for s in submissions])
             st.download_button("Download Submissions CSV", data=submissions_df.to_csv(index=False), file_name="submissions_report.csv", mime="text/csv")
 
-    with tab4:
+        practice_uploads = get_lesson_practice_uploads()
+        if practice_uploads:
+            practice_df = pd.DataFrame([dict(p) for p in practice_uploads])
+            st.download_button("Download Lesson Practice Uploads CSV", data=practice_df.to_csv(index=False), file_name="lesson_practice_uploads_report.csv", mime="text/csv")
+
+    with tab5:
         st.subheader("Module and Assignment Overview")
         module_rows = []
         for mid, module in COURSE.items():
