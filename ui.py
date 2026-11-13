@@ -33,6 +33,9 @@ from database import (
 )
 from progress import calculate_progress, update_badges, certificate_eligible
 from certificates import generate_certificate
+from safe_uploads import store_upload
+from training_engine import WEEK_PLAN
+# OFFICE_TRAINER_2026_UPGRADE
 ensure_app_dirs()
 from styles import hero, accent_header, metric_card, skill_pills, badge_chips
 
@@ -64,7 +67,7 @@ def render_dashboard(user):
     submissions = get_submissions(user["id"])
     attempts = get_quiz_attempts(user["id"])
 
-    passed_module_quizzes = len([a for a in attempts if a["quiz_type"] == "module" and a["percentage"] >= 80])
+    passed_module_quizzes = len({a["module_id"] for a in attempts if a["quiz_type"] == "module" and a["percentage"] >= 80})
     graded_assignments = len([s for s in submissions if s["score"] is not None and s["score"] >= 80])
 
     col1, col2, col3, col4 = st.columns(4)
@@ -189,20 +192,13 @@ def render_course_page(user):
                 if practice_file is None:
                     st.error("Upload a file first.")
                 else:
-                    practice_dir = UPLOAD_DIR / str(user["id"]) / "practice_tasks"
-                    practice_dir.mkdir(parents=True, exist_ok=True)
-                    clean_name = practice_file.name.replace("/", "_").replace("\\", "_")
-                    target = practice_dir / f"{module_id}_{lesson['id']}_{clean_name}"
-                    target.write_bytes(practice_file.getbuffer())
-                    create_lesson_practice_upload(
-                        user["id"],
-                        module_id,
-                        lesson["id"],
-                        practice_file.name,
-                        str(target),
-                        practice_reflection
-                    )
-                    st.success("Practice task uploaded.")
+                    try:
+                        target = store_upload(practice_file, UPLOAD_DIR / str(user["id"]) / "practice_tasks", f"{module_id}_{lesson['id']}")
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    else:
+                        create_lesson_practice_upload(user["id"], module_id, lesson["id"], practice_file.name, str(target), practice_reflection)
+                        st.success("Practice task uploaded.")
 
             c1, c2, c3 = st.columns(3)
 
@@ -234,109 +230,86 @@ def render_course_page(user):
 
 
 def render_quiz_page(user):
-    hero(
-        "Module Quizzes",
-        "Each module includes a 30-question quiz with instant scoring and review."
-    )
-
-    module_id = st.selectbox(
-        "Select quiz module",
-        options=list(COURSE.keys()),
-        format_func=lambda key: COURSE[key]["title"]
-    )
+    hero("Module Quizzes", "Complete every question, then review the answers and explanations in your course module.")
+    module_id = st.selectbox("Select quiz module", list(COURSE.keys()), format_func=lambda key: COURSE[key]["title"])
     module = COURSE[module_id]
-
-    accent_header(f"{module['title']} Quiz")
     responses = {}
-
     with st.form(f"quiz_form_{module_id}"):
         for idx, item in enumerate(module["quiz"], start=1):
-            responses[idx] = st.radio(
-                f"{idx}. {item['question']}",
-                item["choices"],
-                key=f"{module_id}_{idx}"
-            )
-        submitted = st.form_submit_button("Submit Quiz")
-
+            responses[idx] = st.radio(f"{idx}. {item['question']}", item["choices"], index=None, key=f"{module_id}_{idx}")
+        submitted = st.form_submit_button("Submit completed quiz")
     if submitted:
-        score = 0
-        total = len(module["quiz"])
-
-        for idx, item in enumerate(module["quiz"], start=1):
-            if responses[idx] == item["answer"]:
-                score += 1
-
-        percentage = save_quiz_attempt(user["id"], module_id, score, total, "module")
-        update_badges(user["id"])
-
-        if percentage >= 80:
-            st.success(f"Passed: {score}/{total} ({percentage}%)")
+        missing = [idx for idx, response in responses.items() if response is None]
+        if missing:
+            st.error(f"Answer all questions before submitting. Unanswered: {len(missing)}.")
         else:
-            st.warning(f"Score: {score}/{total} ({percentage}%). Review the module and try again.")
-
-        st.subheader("Answer Review")
-        for idx, item in enumerate(module["quiz"], start=1):
-            st.write(f"{idx}. Correct answer: {item['answer']}")
-
+            score = sum(responses[idx] == item["answer"] for idx, item in enumerate(module["quiz"], start=1))
+            total = len(module["quiz"])
+            percentage = save_quiz_attempt(user["id"], module_id, score, total, "module")
+            update_badges(user["id"])
+            (st.success if percentage >= 80 else st.warning)(f"Score: {score}/{total} ({percentage}%).")
+            st.subheader("Review your answers")
+            for idx, item in enumerate(module["quiz"], start=1):
+                correct = responses[idx] == item["answer"]
+                with st.expander(f"{'Correct' if correct else 'Review'}: {idx}. {item['question']}"):
+                    st.write(f"Your answer: {responses[idx]}")
+                    st.write(f"Correct answer: {item['answer']}")
+                    if not correct:
+                        st.info(f"Revisit the {module['title']} lessons and try the scenario practice in Skills Lab.")
     accent_header("Quiz History")
     attempts = get_quiz_attempts(user["id"])
     if attempts:
-        rows = []
-        for attempt in attempts:
-            rows.append({
-                "Module": _module_title(attempt["module_id"]),
-                "Type": attempt["quiz_type"],
-                "Score": f"{attempt['score']} / {attempt['total']}",
-                "Percentage": attempt["percentage"],
-                "Taken At": attempt["taken_at"]
-            })
+        rows = [{"Module": _module_title(a["module_id"]), "Type": a["quiz_type"],
+                 "Score": f"{a['score']} / {a['total']}", "Percentage": a["percentage"], "Taken At": a["taken_at"]} for a in attempts]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     else:
         st.info("No quiz attempts yet.")
 
 
 def render_final_exam(user):
-    hero(
-        "Final Exam",
-        "A 100-question mixed assessment across the full Microsoft Office Suite. Passing score: 80%."
-    )
-
-    all_questions = []
-    for module_id, module in COURSE.items():
-        for q in module["quiz"]:
-            item = dict(q)
-            item["module_id"] = module_id
-            all_questions.append(item)
-
-    random.seed(user["id"])
-    exam_questions = random.sample(all_questions, min(FINAL_EXAM_SIZE, len(all_questions)))
-
+    hero("Final Exam", f"100-question mixed assessment. Passing score: {PASSING_SCORE}%.")
+    exam_key = f"final_exam_questions_{user['id']}"
+    version_key = f"final_exam_version_{user['id']}"
+    if exam_key not in st.session_state:
+        pool = [{**q, "module_id": mid} for mid, module in COURSE.items() for q in module["quiz"]]
+        rng = random.SystemRandom()
+        st.session_state[exam_key] = rng.sample(pool, min(FINAL_EXAM_SIZE, len(pool)))
+        st.session_state[version_key] = st.session_state.get(version_key, 0) + 1
+    questions = st.session_state[exam_key]
+    version = st.session_state[version_key]
     responses = {}
-    with st.form("final_exam_form"):
-        for idx, item in enumerate(exam_questions, start=1):
+    with st.form(f"final_exam_form_{version}"):
+        for idx, item in enumerate(questions, start=1):
             choices = list(item["choices"])
-            random.Random(user["id"] + idx).shuffle(choices)
-            responses[idx] = st.radio(
-                f"{idx}. [{_module_title(item['module_id'])}] {item['question']}",
-                choices,
-                key=f"final_{idx}"
-            )
-        submitted = st.form_submit_button("Submit Final Exam")
-
+            random.Random(f"{version}:{idx}:{item['question']}").shuffle(choices)
+            responses[idx] = st.radio(f"{idx}. [{_module_title(item['module_id'])}] {item['question']}", choices,
+                                      index=None, key=f"final_{version}_{idx}")
+        submitted = st.form_submit_button("Submit completed final exam")
     if submitted:
-        score = 0
-        total = len(exam_questions)
-        for idx, item in enumerate(exam_questions, start=1):
-            if responses[idx] == item["answer"]:
-                score += 1
-
-        percentage = save_quiz_attempt(user["id"], "final_exam", score, total, "final")
-        update_badges(user["id"])
-
-        if percentage >= PASSING_SCORE:
-            st.success(f"Final exam passed: {score}/{total} ({percentage}%)")
+        missing = sum(answer is None for answer in responses.values())
+        if missing:
+            st.error(f"Answer all questions before submitting. {missing} unanswered.")
         else:
-            st.warning(f"Final exam score: {score}/{total} ({percentage}%). Passing score is {PASSING_SCORE}%.")
+            score = sum(responses[idx] == item["answer"] for idx, item in enumerate(questions, start=1))
+            total = len(questions)
+            pct = save_quiz_attempt(user["id"], "final_exam", score, total, "final")
+            update_badges(user["id"])
+            (st.success if pct >= PASSING_SCORE else st.warning)(f"Final exam: {score}/{total} ({pct}%).")
+            by_module = {}
+            for idx, item in enumerate(questions, start=1):
+                mid = item["module_id"]
+                counts = by_module.setdefault(mid, [0, 0])
+                counts[0] += int(responses[idx] == item["answer"])
+                counts[1] += 1
+            st.subheader("Review by topic")
+            for mid, (correct, count) in by_module.items():
+                st.write(f"{_module_title(mid)}: {correct}/{count}. Review the module and Skills Lab if needed.")
+            st.session_state[f"final_exam_submitted_{user['id']}"] = True
+    if st.session_state.get(f"final_exam_submitted_{user['id']}"):
+        if st.button("Start a new exam attempt"):
+            st.session_state.pop(exam_key, None)
+            st.session_state[f"final_exam_submitted_{user['id']}"] = False
+            st.rerun()
 
 
 def render_assignments(user):
@@ -368,13 +341,13 @@ def render_assignments(user):
                 if upload is None:
                     st.error("Upload a file first.")
                 else:
-                    upload_dir = UPLOAD_DIR / str(user["id"])
-                    upload_dir.mkdir(parents=True, exist_ok=True)
-                    clean_name = upload.name.replace("/", "_").replace("\\", "_")
-                    target = upload_dir / f"{assignment['id']}_{clean_name}"
-                    target.write_bytes(upload.getbuffer())
-                    create_submission(user["id"], assignment["id"], upload.name, str(target), reflection)
-                    st.success("Assignment submitted.")
+                    try:
+                        target = store_upload(upload, UPLOAD_DIR / str(user["id"]), f"assignment_{assignment['id']}")
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    else:
+                        create_submission(user["id"], assignment["id"], upload.name, str(target), reflection)
+                        st.success("Assignment submitted.")
 
     accent_header("My Submissions")
     submissions = get_submissions(user["id"])
@@ -441,7 +414,7 @@ def render_resources(user):
                             "Type": "Quiz Question",
                             "Module": module["title"],
                             "Title": question["question"],
-                            "Match": f"Answer: {question['answer']}"
+                            "Match": "Practice question. Correct answers appear after submission."
                         })
             if results:
                 st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
@@ -534,7 +507,7 @@ def render_admin_dashboard(user):
             selected_user_record = get_user_by_id(selected_user)
 
             role = st.selectbox("New role", ["learner", "instructor", "admin"])
-            if st.button("Update Role"):
+            if st.button("Update Role", disabled=user["role"] != "admin"):
                 update_user_role(selected_user, role)
                 st.success("Role updated. User should log out and log back in.")
 
@@ -550,7 +523,7 @@ def render_admin_dashboard(user):
             if selected_user == user["id"]:
                 st.info("You cannot delete the account you are currently using.")
             elif selected_user_record and confirm_email.strip().lower() == selected_user_record["email"].lower():
-                if st.button("Delete Selected Account", key="delete_selected_user"):
+                if st.button("Delete Selected Account", key="delete_selected_user", disabled=user["role"] != "admin"):
                     delete_user_account(selected_user)
                     st.success("Account deleted.")
                     st.rerun()
@@ -741,19 +714,11 @@ def render_admin_content():
         "Use this guide to teach the course, pace the modules, and extend the app."
     )
 
-    st.markdown(
-        """
-        <div class="glass-card">
-            <h3>Suggested classroom structure</h3>
-            <p><strong>Week 1:</strong> Word and Outlook</p>
-            <p><strong>Week 2:</strong> Excel foundations</p>
-            <p><strong>Week 3:</strong> Excel analysis and PowerPoint</p>
-            <p><strong>Week 4:</strong> Teams, OneDrive, Access, and capstone</p>
-            <p><strong>Week 5:</strong> Final workplace simulation and certificate review</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.subheader("Suggested 14-week BISI 2150 course plan")
+    for week, topic, deliverable in WEEK_PLAN:
+        with st.expander(f"Week {week}: {topic}"):
+            st.write(f"Practical deliverable: {deliverable}")
+    st.info("Access labs require Windows desktop Access or an approved campus Windows lab/virtual desktop.")
 
     accent_header("Assessment Structure")
     st.write("- Lesson completion")

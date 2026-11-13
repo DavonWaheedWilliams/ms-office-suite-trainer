@@ -8,7 +8,7 @@ This upgraded version includes lessons, quizzes, assignments, uploads, role-base
 
 - Beautiful Streamlit interface
 - User registration and login
-- First registered user becomes Admin
+- First administrator requires a private bootstrap token
 - Role-based access: learner, instructor, admin
 - Secure password hashing with Python standard library
 - SQLite database
@@ -93,9 +93,9 @@ python -m streamlit run app.py
 
 ## First Account
 
-The first account created becomes the Admin account.
+The first administrator must use the private setup code.
 
-After that, new accounts become Learners by default.
+New accounts become Learners by default.
 
 Admin users can change roles in the Admin Dashboard.
 
@@ -148,4 +148,38 @@ Deploy with main file:
 app.py
 ```
 
-The first registered account becomes Admin.
+The first administrator must use the private setup code.
+
+## November 2026 Skills Lab Upgrade
+
+- New scenario assessments cover Windows, internet literacy, Word, Excel, Access, PowerPoint, Outlook, Teams, and OneDrive.
+- The Skills Lab inspects Word, Excel, and PowerPoint files against transparent structural rubrics, with stored results.
+- A 14-week BISI 2150 learning path is included.
+- Unanswered quiz/exam questions must be completed before grading. Answer feedback now reflects the learner's selection.
+- File uploads use extension and 12 MB checks, plus generated storage names.
+- Registration never promotes the first public registrant automatically.
+
+### Configure administrator setup
+
+Set a strong unique `ADMIN_BOOTSTRAP_TOKEN` of at least 20 characters in Streamlit Cloud app secrets or in an environment variable. Do not commit the token to GitHub.
+
+Example Streamlit Cloud secret configuration (replace the placeholder privately):
+
+```toml
+ADMIN_BOOTSTRAP_TOKEN = "REPLACE_WITH_YOUR_OWN_RANDOM_32_CHAR_TOKEN"
+```
+
+The first administrator enters this code in the optional registration field. Once an administrator exists, later promotions happen only through the Admin Dashboard. Existing administrator accounts retain their roles.
+
+### Data and deployment limitation
+
+Local SQLite and `uploads/` remain on the Streamlit server's filesystem. Streamlit Community Cloud storage is not designed as durable multi-user course storage. Before enrolling real students, migrate to managed PostgreSQL and private object storage, implement email verification, rate limiting, and account recovery, and conduct a security review. The Office file checker measures structural criteria, not content quality or full Microsoft Office mastery.
+
+### Testing
+
+```bash
+pip install -r requirements.txt
+pip install pytest
+pytest -q tests/test_training_engine.py
+python -m compileall app.py auth.py ui.py skill_lab.py training_engine.py safe_uploads.py
+```

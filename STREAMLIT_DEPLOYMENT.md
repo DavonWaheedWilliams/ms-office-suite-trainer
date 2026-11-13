@@ -13,6 +13,8 @@ app.py, auth.py, database.py, ui.py, content.py, extensions.py, styles.py, certi
 Do not commit live user data:
 office_trainer.db, uploads/, certificates/, exports/
 
-The first account created becomes Admin.
+The first administrator requires a private ADMIN_BOOTSTRAP_TOKEN in Streamlit app secrets and the optional registration code field. Do not commit this secret.
 
 Streamlit Community Cloud storage is temporary. For heavy real-world use, move the database and uploaded files to hosted services.
+
+The Skills Lab requires python-docx, openpyxl, and python-pptx from requirements.txt.

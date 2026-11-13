@@ -6,7 +6,9 @@ from datetime import datetime
 
 
 def get_connection():
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = sqlite3.connect(str(DB_PATH), timeout=30)
+    conn.execute("PRAGMA foreign_keys=ON")
+    # OFFICE_TRAINER_2026_UPGRADE
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -700,6 +702,9 @@ def delete_user_account(user_id):
     cur.execute("DELETE FROM bookmarks WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM submissions WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM lesson_practice_uploads WHERE user_id = ?", (user_id,))
+    cur.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'practical_attempts'")
+    if cur.fetchone():
+        cur.execute("DELETE FROM practical_attempts WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM certificates WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM users WHERE id = ?", (user_id,))
 

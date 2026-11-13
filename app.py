@@ -1,9 +1,11 @@
 from app_paths import ensure_app_dirs
 import streamlit as st
-from database import init_db, seed_assignments
+from database import init_db, seed_assignments, get_user_by_id
 from extensions import ASSIGNMENTS
 from auth import register_user, login_user
 from styles import apply_styles, hero
+from skill_lab import render_skill_lab
+# OFFICE_TRAINER_2026_UPGRADE
 from ui import (
     render_dashboard,
     render_course_page,
@@ -83,15 +85,16 @@ def auth_screen():
                     st.error(message)
 
         with tab_register:
-            st.info("The first account created becomes the Admin account.")
+            st.info("New accounts start as Learners. The first administrator needs the private setup code configured by the site owner.")
             with st.form("register_form"):
                 full_name = st.text_input("Full Name")
                 reg_email = st.text_input("Email Address")
                 reg_password = st.text_input("Password", type="password")
+                admin_setup_code = st.text_input("Administrator setup code (optional)", type="password")
                 submitted = st.form_submit_button("Create Account")
 
             if submitted:
-                ok, message = register_user(full_name, reg_email, reg_password)
+                ok, message = register_user(full_name, reg_email, reg_password, admin_setup_code=admin_setup_code)
                 if ok:
                     st.success(message)
                 else:
@@ -99,7 +102,14 @@ def auth_screen():
 
 
 def main_app():
-    user = st.session_state.user
+    # Refresh privileges on each rerun, including role revocations and deleted accounts.
+    fresh = get_user_by_id(st.session_state.user["id"])
+    if fresh is None:
+        st.session_state.user = None
+        st.rerun()
+        return
+    user = dict(fresh)
+    st.session_state.user = user
     role = user.get("role", "learner")
 
     with st.sidebar:
@@ -110,6 +120,7 @@ def main_app():
         pages = [
             "Dashboard",
             "Course Modules",
+            "Skills Lab",
             "Quizzes",
             "Assignments",
             "Final Exam",
@@ -133,6 +144,8 @@ def main_app():
         render_admin_dashboard(user)
     elif page == "Course Modules":
         render_course_page(user)
+    elif page == "Skills Lab":
+        render_skill_lab(user)
     elif page == "Quizzes":
         render_quiz_page(user)
     elif page == "Assignments":

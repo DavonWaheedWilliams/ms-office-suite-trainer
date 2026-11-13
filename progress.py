@@ -1,5 +1,6 @@
 from content import COURSE, get_total_lessons
 from database import get_completed_lessons, get_quiz_attempts, get_badges, award_badge, get_submissions
+# OFFICE_TRAINER_2026_UPGRADE
 
 
 def calculate_progress(user_id):
@@ -45,9 +46,9 @@ def update_badges(user_id):
         award_badge(user_id, "MS Office Ready")
 
     passed_quizzes = [a for a in attempts if a["percentage"] >= 80 and a["quiz_type"] == "module"]
-    if len(passed_quizzes) >= 3:
+    if len({a["module_id"] for a in passed_quizzes}) >= 3:
         award_badge(user_id, "Quiz Performer")
-    if len(passed_quizzes) >= 7:
+    if len({a["module_id"] for a in passed_quizzes}) >= 7:
         award_badge(user_id, "Assessment Master")
 
     passed_final = [a for a in attempts if a["quiz_type"] == "final" and a["percentage"] >= 80]
@@ -55,9 +56,9 @@ def update_badges(user_id):
         award_badge(user_id, "Final Exam Passed")
 
     graded_submissions = [s for s in submissions if s["score"] is not None and s["score"] >= 80]
-    if len(graded_submissions) >= 3:
+    if len({a["assignment_id"] for a in graded_submissions}) >= 3:
         award_badge(user_id, "Assignment Performer")
-    if len(graded_submissions) >= 8:
+    if len({a["assignment_id"] for a in graded_submissions}) >= 8:
         award_badge(user_id, "Capstone Ready")
 
     return get_badges(user_id)
@@ -70,6 +71,6 @@ def certificate_eligible(user_id):
 
     has_all_lessons = progress["percentage"] >= 100
     has_final_pass = any(a["quiz_type"] == "final" and a["percentage"] >= 80 for a in attempts)
-    strong_assignments = len([s for s in submissions if s["score"] is not None and s["score"] >= 80]) >= 5
+    strong_assignments = len({s["assignment_id"] for s in submissions if s["score"] is not None and s["score"] >= 80}) >= 5
 
     return has_all_lessons and has_final_pass and strong_assignments
